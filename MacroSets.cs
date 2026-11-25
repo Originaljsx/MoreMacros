@@ -93,6 +93,7 @@ internal sealed unsafe class MacroSets {
 
     private void SwapTo(CharacterData data, uint job) {
         var current = Snapshot();
+        if (Repair(current, data.OriginalBackup) > 0) Write(current);
         data.OriginalBackup ??= current;
 
         // Keep whatever is in the slots now (including edits made in the game's macro window) for the job it belongs to.
@@ -140,6 +141,7 @@ internal sealed unsafe class MacroSets {
         var data = Current;
         if (data == null || !CanEditSets(data)) return;
         var current = Snapshot();
+        if (Repair(current, data.OriginalBackup) > 0) Write(current);
         if (BelongsToOtherJob(data, current)) return;
         data.Sets[data.LoadedJob] = current;
         config.Save();
@@ -202,9 +204,9 @@ internal sealed unsafe class MacroSets {
             var stored = i < set.Length ? set[i] : new StoredMacro();
             macro->IconId = stored.IconId;
             macro->MacroIconRowId = stored.MacroIconRowId;
-            macro->Name.SetString(stored.Name);
+            SetText(ref macro->Name, stored.Name);
             for (var l = 0; l < LinesPerMacro; l++) {
-                macro->Lines[l].SetString(l < stored.Lines.Length ? stored.Lines[l] : []);
+                SetText(ref macro->Lines[l], l < stored.Lines.Length ? stored.Lines[l] : []);
             }
         }
 
@@ -213,6 +215,62 @@ internal sealed unsafe class MacroSets {
         // Refresh hotbar icons and names that point at these macros.
         var hotbars = RaptureHotbarModule.Instance();
         if (hotbars != null) hotbars->ReloadAllMacroSlots();
+    }
+
+    /// <summary>
+    /// Writes text into a game string. The game reads up to a zero byte, so the bytes must be copied into a
+    /// zero-terminated buffer; passing the stored array directly lets the game read past its end into other memory.
+    /// </summary>
+    private static void SetText(ref FFXIVClientStructs.FFXIV.Client.System.String.Utf8String target, byte[] text) {
+        var length = Array.IndexOf(text, (byte)0);
+        if (length < 0) length = text.Length;
+        var buffer = new byte[length + 1];
+        Array.Copy(text, buffer, length);
+        fixed (byte* p = buffer) target.SetString(p);
+    }
+
+    /// <summary>
+    /// Undoes damage from 0.4.0, which could append junk to lines whose length is a multiple of 8. A line is treated
+    /// as damaged when it is such an original line from the backup with extra bytes after it.
+    /// Returns the number of lines repaired.
+    /// </summary>
+    public static int Repair(StoredMacro[] set, StoredMacro[]? original) {
+        if (original == null) return 0;
+        var repaired = 0;
+        for (var i = 0; i < set.Length && i < original.Length; i++) {
+            var macro = set[i];
+            var before = original[i];
+            if (TryRepair(macro.Name, before.Name, out var name)) {
+                macro.Name = name;
+                repaired++;
+            }
+
+            for (var l = 0; l < macro.Lines.Length && l < before.Lines.Length; l++) {
+                if (!TryRepair(macro.Lines[l], before.Lines[l], out var line)) continue;
+                macro.Lines[l] = line;
+                repaired++;
+            }
+        }
+
+        return repaired;
+    }
+
+    private static bool TryRepair(byte[] text, byte[] original, out byte[] fixedText) {
+        fixedText = text;
+        if (original.Length == 0 || original.Length % 8 != 0 || text.Length <= original.Length) return false;
+        if (!text.AsSpan(0, original.Length).SequenceEqual(original)) return false;
+        fixedText = (byte[])original.Clone();
+        return true;
+    }
+
+    /// <summary>Repairs every stored set of every character. Returns the number of lines repaired.</summary>
+    public static int RepairAll(Configuration config) {
+        var total = 0;
+        foreach (var data in config.Characters.Values) {
+            foreach (var set in data.Sets.Values) total += Repair(set, data.OriginalBackup);
+        }
+
+        return total;
     }
 
     private static StoredMacro[] Clone(StoredMacro[] set) =>

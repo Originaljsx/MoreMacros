@@ -39,6 +39,12 @@ public sealed class Plugin : IDalamudPlugin {
 
             Config = new Configuration();
         }
+        var repaired = MacroSets.RepairAll(Config);
+        if (repaired > 0) {
+            Log.Warning($"Repaired {repaired} macro lines damaged by version 0.4.0.");
+            Config.Save();
+        }
+
         Sets = new MacroSets(Config);
         mainWindow = new MainWindow(this);
         windows.AddWindow(mainWindow);
