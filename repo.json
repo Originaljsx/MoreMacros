@@ -3,11 +3,12 @@
     "Author": "Originaljsx",
     "Name": "More Macros",
     "InternalName": "MoreMacros",
-    "AssemblyVersion": "0.5.0.0",
+    "AssemblyVersion": "0.5.1.0",
     "Description": "Gives every job its own 100 Individual macros. When you change job, that job's macros are swapped into the game's Individual slots, so hotbars, icons and the game's macro window all work as normal. Shared macros are not touched.",
     "Punchline": "A separate set of 100 Individual macros for every job.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/Originaljsx/MoreMacros",
+    "IconUrl": "https://raw.githubusercontent.com/Originaljsx/MoreMacros/main/images/icon.png",
     "Tags": [
       "macro",
       "macros",
@@ -17,8 +18,8 @@
     "DalamudApiLevel": 15,
     "IsHide": false,
     "IsTestingExclusive": false,
-    "DownloadLinkInstall": "https://github.com/Originaljsx/MoreMacros/releases/download/v0.5.0/latest.zip",
-    "DownloadLinkUpdate": "https://github.com/Originaljsx/MoreMacros/releases/download/v0.5.0/latest.zip",
-    "DownloadLinkTesting": "https://github.com/Originaljsx/MoreMacros/releases/download/v0.5.0/latest.zip"
+    "DownloadLinkInstall": "https://github.com/Originaljsx/MoreMacros/releases/download/v0.5.1/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/Originaljsx/MoreMacros/releases/download/v0.5.1/latest.zip",
+    "DownloadLinkTesting": "https://github.com/Originaljsx/MoreMacros/releases/download/v0.5.1/latest.zip"
   }
 ]
