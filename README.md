@@ -23,6 +23,19 @@ macros for each job, and when you change job it swaps that job's set into the sl
 Open `/moremacros` to see each job's set, copy one job's macros to another, or restore the Individual macros you
 had before installing the plugin.
 
+## Safety
+
+- Only the game's 100 Individual macros are read or written. Shared macros, hotbars and the server are not touched;
+  the game saves its own macro file afterwards, the same as after an edit in the macro window.
+- Swaps wait until the macro window is closed, no macro is running, and you are out of combat, loading screens and
+  cutscenes.
+- Before the first change each session, `MACRO.DAT` and the plugin's settings are copied to
+  `%AppData%\XIVLauncher\pluginConfigs\MoreMacros\Backups` (newest 10 kept).
+- Macros are checked before they are written, and read back afterwards. If anything looks wrong, the previous macros
+  are put back and the plugin stops swapping until you press "Try again".
+- Without the plugin (Dalamud down, plugin disabled or out of date), the game keeps the last loaded job's macros on
+  every job. Edits made then are saved to that job's set the next time the plugin runs.
+
 ## Building
 
 Needs the .NET 10 SDK and a Dalamud install (XIVLauncher). On Windows, run `dotnet build -c Release`.

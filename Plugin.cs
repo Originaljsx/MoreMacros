@@ -20,6 +20,7 @@ public sealed class Plugin : IDalamudPlugin {
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
     [PluginService] internal static IGameGui GameGui { get; private set; } = null!;
     [PluginService] internal static IChatGui Chat { get; private set; } = null!;
+    [PluginService] internal static ICondition Condition { get; private set; } = null!;
 
     internal Configuration Config { get; }
     internal MacroSets Sets { get; }
@@ -39,7 +40,7 @@ public sealed class Plugin : IDalamudPlugin {
 
             Config = new Configuration();
         }
-        var repaired = MacroSets.RepairAll(Config);
+        var repaired = Legacy.RepairAll(Config);
         if (repaired > 0) {
             Log.Warning($"Repaired {repaired} macro lines damaged by version 0.4.0.");
             Config.Save();
@@ -64,22 +65,12 @@ public sealed class Plugin : IDalamudPlugin {
         PluginInterface.UiBuilder.OpenConfigUi += mainWindow.Toggle;
     }
 
-    private void OnUpdate(IFramework framework) {
-        try {
-            Sets.Update();
-        } catch (System.Exception ex) {
-            Log.Error(ex, "Macro swap failed");
-        }
-    }
+    private void OnUpdate(IFramework framework) => Sets.Update();
 
     public void Dispose() {
         Framework.Update -= OnUpdate;
-        try {
-            // Keep edits made in the game's macro window since the last swap.
-            Sets.SaveCurrent();
-        } catch (System.Exception ex) {
-            Log.Error(ex, "Saving macros on unload failed");
-        }
+        // Keep edits made in the game's macro window since the last swap. This only reads the game.
+        Sets.SaveCurrent();
 
         PluginInterface.UiBuilder.Draw -= windows.Draw;
         PluginInterface.UiBuilder.OpenMainUi -= mainWindow.Toggle;
