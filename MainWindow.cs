@@ -60,7 +60,7 @@ internal sealed class MainWindow : Window {
         if (wait != null) {
             ImGui.TextColored(Warning, $"Copy and restore are off: {wait}");
         } else if (!sets.CanEditSets(data)) {
-            ImGui.TextColored(Warning, "Copy and restore need the option above on, and your current job's set loaded.");
+            ImGui.TextColored(Warning, "Copy and restore are off until your current job's set is loaded on this character.");
         }
 
         ImGui.Spacing();
@@ -89,6 +89,24 @@ internal sealed class MainWindow : Window {
             }
 
             ImGui.EndTable();
+        }
+
+        if (data.FoundAtLogin != null) {
+            ImGui.Spacing();
+            ImGui.TextColored(Warning, $"Macros found at login that didn't match the saved ones ({data.FoundAtLoginTime:g}, {MacroSets.CountUsed(data.FoundAtLogin)} used).");
+            ImGui.TextWrapped("For example edits made while the plugin was off. They were not saved over any job.");
+            ImGui.BeginDisabled(!ctrl || blocked);
+            if (ImGui.Button("Use them for current job")) sets.UseFoundAtLogin();
+            ImGui.EndDisabled();
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) {
+                ImGui.SetTooltip($"Hold Ctrl and click to replace {Jobs.Name(data.LoadedJob)}'s macros with the ones found at login.");
+            }
+
+            ImGui.SameLine();
+            ImGui.BeginDisabled(!ctrl);
+            if (ImGui.Button("Discard")) sets.DiscardFoundAtLogin();
+            ImGui.EndDisabled();
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip("Hold Ctrl and click to forget them.");
         }
 
         ImGui.Spacing();

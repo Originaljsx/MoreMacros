@@ -1,11 +1,18 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using Dalamud.Game.ClientState.Conditions;
 
 namespace MoreMacros;
 
 /// <summary>
 /// Keeps a separate set of the game's 100 Individual macros for every job, and swaps them in when the job changes.
+///
+/// Two rules protect against the game's macro file not matching what was saved:
+///  - Only the first character logged in since the game started is handled. After switching character without
+///    restarting, the game can save the new character's macros into the first character's MACRO.DAT.
+///  - At login the saved set is trusted, not the slots. If the slots differ, they are kept aside (FoundAtLogin)
+///    and the saved set is written.
 ///
 /// A swap:
 ///  1. waits until it is safe (macro window closed, no macro running, not in combat, a loading screen or a cutscene),
@@ -21,9 +28,15 @@ internal sealed class MacroSets {
 
     private readonly Configuration config;
     private readonly HashSet<ulong> backedUp = [];
+    private readonly HashSet<ulong> checkedAtLogin = [];
+    private ulong toldAboutOtherCharacter;
+    private bool wasMacroWindowOpen;
     private ulong readyFor;
     private DateTime readySince;
     private uint toldAboutWaitFor;
+
+    private static readonly int ProcessId = Environment.ProcessId;
+    private static readonly long ProcessStart = Process.GetCurrentProcess().StartTime.ToUniversalTime().Ticks;
 
     public MacroSets(Configuration config) => this.config = config;
 
@@ -52,7 +65,20 @@ internal sealed class MacroSets {
 
     /// <summary>Copy and restore act on the loaded set, so only allow them when that is the job you are on.</summary>
     public bool CanEditSets(CharacterData data) =>
-        config.Enabled && StopReason == null && data.LoadedJob != 0 && data.LoadedJob == CurrentJob;
+        config.Enabled && StopReason == null && data.LoadedJob != 0 && data.LoadedJob == CurrentJob &&
+        IsReady(out var contentId) && checkedAtLogin.Contains(contentId) && IsFirstCharacter(contentId);
+
+    /// <summary>False when another character was logged in first since the game started.</summary>
+    public bool IsFirstCharacter(ulong contentId) {
+        var session = config.Session;
+        if (session == null || session.ProcessId != ProcessId || session.ProcessStartTicks != ProcessStart) {
+            config.Session = new GameSession { ProcessId = ProcessId, ProcessStartTicks = ProcessStart, FirstContentId = contentId };
+            config.Save();
+            return true;
+        }
+
+        return session.FirstContentId == contentId;
+    }
 
     /// <summary>Called every frame. Does nothing unless the job changed.</summary>
     public void Update() {
@@ -73,6 +99,8 @@ internal sealed class MacroSets {
     private void UpdateCore() {
         if (!IsReady(out var contentId)) {
             readyFor = 0;
+            // Check the slots again at the next login.
+            if (!Plugin.ClientState.IsLoggedIn) checkedAtLogin.Clear();
             return;
         }
 
@@ -83,9 +111,33 @@ internal sealed class MacroSets {
 
         if (DateTime.UtcNow - readySince < SettleTime) return;
 
+        if (!IsFirstCharacter(contentId)) {
+            Status = "Paused: restart the game to use More Macros on this character.";
+            if (toldAboutOtherCharacter != contentId) {
+                toldAboutOtherCharacter = contentId;
+                Plugin.Chat.Print("[More Macros] Paused on this character. After switching character, the game can save " +
+                                  "macros to the wrong character, so restart the game to use More Macros here.");
+            }
+
+            return;
+        }
+
         var job = CurrentJob;
         var data = Current;
         if (data == null || !Jobs.Exists(job)) return;
+
+        if (!checkedAtLogin.Contains(contentId)) {
+            if (WhyWait() != null) return;
+            CheckAtLogin(contentId, data, job);
+            checkedAtLogin.Add(contentId);
+            return;
+        }
+
+        // Save edits as soon as the game's macro window closes, so they are never mistaken for foreign macros later.
+        var windowOpen = GameMacros.IsMacroWindowOpen;
+        if (wasMacroWindowOpen && !windowOpen) SaveCurrent();
+        wasMacroWindowOpen = windowOpen;
+
         if (data.LoadedJob == job) {
             toldAboutWaitFor = 0;
             return;
@@ -119,9 +171,34 @@ internal sealed class MacroSets {
         return null;
     }
 
+    /// <summary>
+    /// The first check after login. If the slots aren't exactly the loaded job's saved set, keep them aside and write
+    /// the saved set for the current job instead of trusting them.
+    /// </summary>
+    private void CheckAtLogin(ulong contentId, CharacterData data, uint job) {
+        if (data.LoadedJob == 0 || !data.Sets.TryGetValue(data.LoadedJob, out var loaded)) return;
+        var current = GameMacros.Read();
+        if (SameSet(current, loaded)) return;
+
+        MakeBackupsOnce(contentId);
+        data.FoundAtLogin = current;
+        data.FoundAtLoginTime = DateTime.Now;
+        if (!data.Sets.TryGetValue(job, out var next)) {
+            next = Clone(loaded);
+            data.Sets[job] = next;
+        }
+
+        config.Save();
+        Apply(next, current);
+        data.LoadedJob = job;
+        config.Save();
+        Status = $"Loaded {Jobs.Name(job)}'s saved macros. The different macros found at login are kept below.";
+        Plugin.Chat.Print($"[More Macros] Your macros at login didn't match the saved ones, so {Jobs.Name(job)}'s saved " +
+                          "macros were loaded. The ones found are kept in /moremacros if you want them.");
+    }
+
     private void SwapTo(ulong contentId, CharacterData data, uint job) {
         var current = GameMacros.Read();
-        Legacy.Repair(current, data.OriginalBackup);
         MakeBackupsOnce(contentId);
         data.OriginalBackup ??= Clone(current);
 
@@ -156,6 +233,19 @@ internal sealed class MacroSets {
         ? null
         : (Clone(data.OriginalBackup), $"Restored your original macros on {Jobs.Name(data.LoadedJob)}."));
 
+    /// <summary>Uses the macros found at login for the current job.</summary>
+    public void UseFoundAtLogin() => Edit(data => data.FoundAtLogin == null
+        ? null
+        : (Clone(data.FoundAtLogin), $"Used the macros found at login on {Jobs.Name(data.LoadedJob)}."));
+
+    public void DiscardFoundAtLogin() {
+        var data = Current;
+        if (data == null) return;
+        data.FoundAtLogin = null;
+        data.FoundAtLoginTime = null;
+        config.Save();
+    }
+
     private void Edit(Func<CharacterData, (StoredMacro[] Set, string Message)?> choose) {
         var data = Current;
         if (data == null || !CanEditSets(data) || WhyWait() != null || !IsReady(out var contentId)) return;
@@ -180,7 +270,6 @@ internal sealed class MacroSets {
         if (data == null || !CanEditSets(data)) return;
         try {
             var current = GameMacros.Read();
-            Legacy.Repair(current, data.OriginalBackup);
             if (BelongsToOtherJob(data, current)) return;
             data.Sets[data.LoadedJob] = current;
             config.Save();

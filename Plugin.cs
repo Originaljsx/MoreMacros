@@ -40,12 +40,6 @@ public sealed class Plugin : IDalamudPlugin {
 
             Config = new Configuration();
         }
-        var repaired = Legacy.RepairAll(Config);
-        if (repaired > 0) {
-            Log.Warning($"Repaired {repaired} macro lines damaged by version 0.4.0.");
-            Config.Save();
-        }
-
         Sets = new MacroSets(Config);
         mainWindow = new MainWindow(this);
         windows.AddWindow(mainWindow);
@@ -60,6 +54,7 @@ public sealed class Plugin : IDalamudPlugin {
         });
 
         Framework.Update += OnUpdate;
+        ClientState.Logout += OnLogout;
         PluginInterface.UiBuilder.Draw += windows.Draw;
         PluginInterface.UiBuilder.OpenMainUi += mainWindow.Toggle;
         PluginInterface.UiBuilder.OpenConfigUi += mainWindow.Toggle;
@@ -67,8 +62,12 @@ public sealed class Plugin : IDalamudPlugin {
 
     private void OnUpdate(IFramework framework) => Sets.Update();
 
+    // Keep edits made since the last swap. This only reads the game.
+    private void OnLogout(int type, int code) => Sets.SaveCurrent();
+
     public void Dispose() {
         Framework.Update -= OnUpdate;
+        ClientState.Logout -= OnLogout;
         // Keep edits made in the game's macro window since the last swap. This only reads the game.
         Sets.SaveCurrent();
 

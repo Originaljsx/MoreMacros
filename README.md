@@ -33,8 +33,12 @@ had before installing the plugin.
   `%AppData%\XIVLauncher\pluginConfigs\MoreMacros\Backups` (newest 10 kept).
 - Macros are checked before they are written, and read back afterwards. If anything looks wrong, the previous macros
   are put back and the plugin stops swapping until you press "Try again".
+- At login the saved set is trusted, not the slots. If the slots don't match (for example edits made while the
+  plugin was off), they are kept aside in `/moremacros`, where you can use or discard them.
+- It only works on the first character you log in to after starting the game. After switching character, the game
+  can save macros into the previous character's file, so restart the game to use it on another character.
 - Without the plugin (Dalamud down, plugin disabled or out of date), the game keeps the last loaded job's macros on
-  every job. Edits made then are saved to that job's set the next time the plugin runs.
+  every job.
 
 ## Building
 
