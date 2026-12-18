@@ -50,6 +50,11 @@ internal sealed class MainWindow : Window {
         ImGui.TextUnformatted(data.LoadedJob == 0
             ? "No set loaded yet. It loads a couple of seconds after login."
             : $"Loaded set: {Jobs.Name(data.LoadedJob)}");
+        if (CharacterSync.SyncedMain() != 0) {
+            var main = data.CharacterName.Length > 0 ? data.CharacterName : "the main character";
+            ImGui.TextDisabled($"Character Sync is syncing macros, so all characters share {main}'s sets.");
+        }
+
         if (sets.Status.Length > 0) ImGui.TextDisabled(sets.Status);
 
         // Keep the list current with edits made in the game's macro window. This only reads the game.

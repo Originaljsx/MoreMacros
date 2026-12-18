@@ -37,20 +37,12 @@ public sealed class CharacterData {
     public DateTime? FoundAtLoginTime { get; set; }
 }
 
-/// <summary>Which character was logged in first in the current game process.</summary>
-[Serializable]
-public sealed class GameSession {
-    public int ProcessId { get; set; }
-    public long ProcessStartTicks { get; set; }
-    public ulong FirstContentId { get; set; }
-}
 
 [Serializable]
 public sealed class Configuration : IPluginConfiguration {
     public int Version { get; set; } = 2;
     public bool Enabled { get; set; } = true;
     public Dictionary<ulong, CharacterData> Characters { get; set; } = [];
-    public GameSession? Session { get; set; }
 
     public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
 }

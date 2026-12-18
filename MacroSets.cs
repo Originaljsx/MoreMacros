@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using Dalamud.Game.ClientState.Conditions;
 
 namespace MoreMacros;
@@ -8,11 +7,11 @@ namespace MoreMacros;
 /// <summary>
 /// Keeps a separate set of the game's 100 Individual macros for every job, and swaps them in when the job changes.
 ///
-/// Two rules protect against the game's macro file not matching what was saved:
-///  - Only the first character logged in since the game started is handled. After switching character without
-///    restarting, the game can save the new character's macros into the first character's MACRO.DAT.
-///  - At login the saved set is trusted, not the slots. If the slots differ, they are kept aside (FoundAtLogin)
-///    and the saved set is written.
+/// Sets are stored per macro file. Normally that is per character; with Character Sync syncing macros, every
+/// character uses the main character's file, so they share the main character's sets (see CharacterSync).
+///
+/// At login the saved set is trusted, not the slots. If the slots differ, they are kept aside (FoundAtLogin) and the
+/// saved set is written.
 ///
 /// A swap:
 ///  1. waits until it is safe (macro window closed, no macro running, not in combat, a loading screen or a cutscene),
@@ -29,14 +28,10 @@ internal sealed class MacroSets {
     private readonly Configuration config;
     private readonly HashSet<ulong> backedUp = [];
     private readonly HashSet<ulong> checkedAtLogin = [];
-    private ulong toldAboutOtherCharacter;
     private bool wasMacroWindowOpen;
     private ulong readyFor;
     private DateTime readySince;
     private uint toldAboutWaitFor;
-
-    private static readonly int ProcessId = Environment.ProcessId;
-    private static readonly long ProcessStart = Process.GetCurrentProcess().StartTime.ToUniversalTime().Ticks;
 
     public MacroSets(Configuration config) => this.config = config;
 
@@ -52,10 +47,13 @@ internal sealed class MacroSets {
     public CharacterData? Current {
         get {
             if (!IsReady(out var contentId)) return null;
-            if (!config.Characters.TryGetValue(contentId, out var data)) {
+            var owner = CharacterSync.MacroOwner(contentId);
+            if (!config.Characters.TryGetValue(owner, out var data)) {
                 data = new CharacterData();
-                config.Characters[contentId] = data;
+                config.Characters[owner] = data;
             }
+
+            if (owner != contentId) return data;
 
             var name = Plugin.ObjectTable.LocalPlayer?.Name.TextValue;
             if (!string.IsNullOrEmpty(name)) data.CharacterName = name;
@@ -66,19 +64,7 @@ internal sealed class MacroSets {
     /// <summary>Copy and restore act on the loaded set, so only allow them when that is the job you are on.</summary>
     public bool CanEditSets(CharacterData data) =>
         config.Enabled && StopReason == null && data.LoadedJob != 0 && data.LoadedJob == CurrentJob &&
-        IsReady(out var contentId) && checkedAtLogin.Contains(contentId) && IsFirstCharacter(contentId);
-
-    /// <summary>False when another character was logged in first since the game started.</summary>
-    public bool IsFirstCharacter(ulong contentId) {
-        var session = config.Session;
-        if (session == null || session.ProcessId != ProcessId || session.ProcessStartTicks != ProcessStart) {
-            config.Session = new GameSession { ProcessId = ProcessId, ProcessStartTicks = ProcessStart, FirstContentId = contentId };
-            config.Save();
-            return true;
-        }
-
-        return session.FirstContentId == contentId;
-    }
+        IsReady(out var contentId) && checkedAtLogin.Contains(contentId);
 
     /// <summary>Called every frame. Does nothing unless the job changed.</summary>
     public void Update() {
@@ -110,17 +96,6 @@ internal sealed class MacroSets {
         }
 
         if (DateTime.UtcNow - readySince < SettleTime) return;
-
-        if (!IsFirstCharacter(contentId)) {
-            Status = "Paused: restart the game to use More Macros on this character.";
-            if (toldAboutOtherCharacter != contentId) {
-                toldAboutOtherCharacter = contentId;
-                Plugin.Chat.Print("[More Macros] Paused on this character. After switching character, the game can save " +
-                                  "macros to the wrong character, so restart the game to use More Macros here.");
-            }
-
-            return;
-        }
 
         var job = CurrentJob;
         var data = Current;
@@ -290,10 +265,12 @@ internal sealed class MacroSets {
         GameMacros.MarkChanged();
     }
 
+    /// <summary>Backs up the macro file this character uses (the main character's with Character Sync).</summary>
     private void MakeBackupsOnce(ulong contentId) {
-        if (backedUp.Contains(contentId)) return;
-        Backups.Make(contentId);
-        backedUp.Add(contentId);
+        var owner = CharacterSync.MacroOwner(contentId);
+        if (backedUp.Contains(owner)) return;
+        Backups.Make(owner);
+        backedUp.Add(owner);
     }
 
     private void Stop(string what, Exception ex) {
