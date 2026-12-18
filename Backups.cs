@@ -13,7 +13,7 @@ internal static unsafe class Backups {
 
     public static string Folder => Path.Combine(Plugin.PluginInterface.GetPluginConfigDirectory(), "Backups");
 
-    /// <summary>Throws if a backup that should be made could not be made.</summary>
+    /// <summary>Throws if the MACRO.DAT backup could not be made.</summary>
     public static void Make(ulong contentId) {
         var stamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
 
@@ -23,16 +23,19 @@ internal static unsafe class Backups {
         var macroFile = Path.Combine(framework->UserPathString, characterFolder, "MACRO.DAT");
         if (File.Exists(macroFile)) Copy(macroFile, Path.Combine(Folder, characterFolder), $"MACRO_{stamp}.DAT");
 
+        // Copy the settings file in the save queue, so it is never copied halfway through a save.
         var config = Plugin.PluginInterface.ConfigFile;
-        if (config.Exists) Copy(config.FullName, Path.Combine(Folder, "Settings"), $"MoreMacros_{stamp}.json");
+        Configuration.Enqueue(() => {
+            if (File.Exists(config.FullName)) Copy(config.FullName, Path.Combine(Folder, "Settings"), $"MoreMacros_{stamp}.json");
+        });
     }
 
     private static void Copy(string source, string folder, string name) {
         Directory.CreateDirectory(folder);
         File.Copy(source, Path.Combine(folder, name), overwrite: true);
 
-        // Keep only the newest few.
-        foreach (var old in new DirectoryInfo(folder).GetFiles().OrderByDescending(f => f.LastWriteTimeUtc).Skip(Keep)) {
+        // Keep only the newest few. Sort by the date in the name: a copy keeps the original file's modified time.
+        foreach (var old in new DirectoryInfo(folder).GetFiles().OrderByDescending(f => f.Name, StringComparer.Ordinal).Skip(Keep)) {
             old.Delete();
         }
     }

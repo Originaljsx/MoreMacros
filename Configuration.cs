@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
 using Dalamud.Configuration;
 
 namespace MoreMacros;
@@ -35,8 +37,17 @@ public sealed class CharacterData {
     public StoredMacro[]? FoundAtLogin { get; set; }
 
     public DateTime? FoundAtLoginTime { get; set; }
-}
 
+    /// <summary>A copy that shares the stored sets. Sets are replaced, never changed in place, so sharing them is safe.</summary>
+    public CharacterData ShallowCopy() => new() {
+        CharacterName = CharacterName,
+        LoadedJob = LoadedJob,
+        Sets = new Dictionary<uint, StoredMacro[]>(Sets),
+        OriginalBackup = OriginalBackup,
+        FoundAtLogin = FoundAtLogin,
+        FoundAtLoginTime = FoundAtLoginTime,
+    };
+}
 
 [Serializable]
 public sealed class Configuration : IPluginConfiguration {
@@ -44,5 +55,37 @@ public sealed class Configuration : IPluginConfiguration {
     public bool Enabled { get; set; } = true;
     public Dictionary<ulong, CharacterData> Characters { get; set; } = [];
 
-    public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
+    // Saving writes several MB, which took 50-100 ms and made the game stutter on job change. Saves now take a copy on
+    // the game thread (cheap) and write it on a background thread, one at a time and in order.
+    private static readonly object QueueLock = new();
+    private static Task queue = Task.CompletedTask;
+
+    public void Save() {
+        var snapshot = new Configuration {
+            Version = Version,
+            Enabled = Enabled,
+            Characters = Characters.ToDictionary(c => c.Key, c => c.Value.ShallowCopy()),
+        };
+        Enqueue(() => Plugin.PluginInterface.SavePluginConfig(snapshot));
+    }
+
+    /// <summary>Runs file work in the same background queue as saves, so it never overlaps a save.</summary>
+    public static void Enqueue(Action work) {
+        lock (QueueLock) {
+            queue = queue.ContinueWith(_ => {
+                try {
+                    work();
+                } catch (Exception ex) {
+                    Plugin.Log.Error(ex, "Saving More Macros settings failed.");
+                }
+            }, TaskScheduler.Default);
+        }
+    }
+
+    /// <summary>Waits for queued saves to finish. Used when the plugin unloads.</summary>
+    public static void WaitForSaves() {
+        Task pending;
+        lock (QueueLock) pending = queue;
+        pending.Wait(TimeSpan.FromSeconds(10));
+    }
 }

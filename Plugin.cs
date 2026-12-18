@@ -70,6 +70,7 @@ public sealed class Plugin : IDalamudPlugin {
         ClientState.Logout -= OnLogout;
         // Keep edits made in the game's macro window since the last swap. This only reads the game.
         Sets.SaveCurrent();
+        Configuration.WaitForSaves();
 
         PluginInterface.UiBuilder.Draw -= windows.Draw;
         PluginInterface.UiBuilder.OpenMainUi -= mainWindow.Toggle;
